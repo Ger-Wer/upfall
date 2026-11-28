@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Upfall — a gravity-flip sky sandbox</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #070a16; }
+
+  /* The stage is exactly the canvas grid (1280 x 720). The DOM overlay shares those pixels,
+     so a text element at left: 22px, top: 20px sits where the canvas would have drawn it. */
+  #stage {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    width: 1280px;
+    height: 720px;
+    margin: -360px 0 0 -640px;
+    overflow: hidden;
+    background: #070a16;
+  }
+  #game {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: crosshair;
+  }
+  #ui {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+    color: #eaf0ff;
+    font-size: 16px;
+    line-height: 1.2;
+    -webkit-font-smoothing: antialiased;
+  }
+  .hidden { display: none !important; }
+  .mono { font-family: "Consolas", "SF Mono", "Menlo", monospace; }
+
+  .panel {
+    position: absolute;
+    box-sizing: border-box;
+    background: rgba(12, 14, 30, 0.78);
+    border: 1px solid rgba(150, 210, 230, 0.16);
+    border-radius: 12px;
+  }
+
+  /* ---------- HUD ---------- */
+  .gems-line { position: absolute; left: 18px; top: 10px; display: flex; align-items: baseline; gap: 7px; }
+  .gem-glyph { color: #5fe3d0; font-size: 25px; line-height: 1; text-shadow: 0 0 12px rgba(95, 227, 208, 0.7); }
+  #hud-gems { font-size: 30px; font-weight: 700; }
+  .gems-note { color: #9aa6c8; font-size: 18px; font-weight: 600; }
+  .dots { position: absolute; left: 20px; top: 54px; display: flex; gap: 11px; color: #5fe3d0; font-size: 13px; }
+
+  .stat { position: absolute; left: 18px; right: 16px; display: flex; justify-content: space-between; align-items: baseline; }
+  .stat.first { top: 9px; }
+  .stat.second { top: 36px; }
+  .stat-label { color: #ffc46b; font-size: 13px; font-weight: 700; letter-spacing: 1.5px; }
+  .stat-value { font-size: 28px; font-weight: 700; }
+  .stat-value.small { font-size: 19px; }
+
+  .air-head { position: absolute; left: 16px; right: 16px; top: 8px; display: flex; justify-content: space-between; color: #9aa6c8; font-size: 13px; font-weight: 700; letter-spacing: 1px; }
+  .bar { position: absolute; left: 16px; right: 16px; bottom: 9px; height: 14px; border-radius: 7px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+  .bar-fill { height: 100%; width: 100%; border-radius: 7px; background: #63e6d2; }
+
+  .near-label { position: absolute; left: 42px; top: 9px; color: #9aa6c8; font-size: 13px; font-weight: 700; letter-spacing: 1px; }
+  .near-dist { position: absolute; left: 42px; top: 26px; font-size: 20px; font-weight: 700; }
+  .near-dist .mono { font-size: 20px; }
+  .near-arrow { position: absolute; right: 15px; top: 17px; color: #5fe3d0; font-size: 20px; line-height: 1; }
+
+  #hud-hotbar { position: absolute; left: 522px; top: 628px; display: flex; gap: 10px; }
+  .slot { position: relative; box-sizing: border-box; width: 72px; height: 72px; border-radius: 10px; background: rgba(10, 12, 24, 0.68); border: 1px solid rgba(255, 255, 255, 0.14); }
+  .slot.selected { background: rgba(30, 54, 72, 0.92); border: 2px solid #5fe3d0; }
+  .slot-key { position: absolute; left: 8px; top: 4px; font-family: "Consolas", "SF Mono", "Menlo", monospace; font-size: 12px; font-weight: 700; color: #eaf0ff; }
+  .slot-block { position: absolute; left: 16px; top: 10px; width: 40px; height: 40px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.3), inset 2px 2px 0 rgba(255, 255, 255, 0.16), inset -2px -2px 0 rgba(0, 0, 0, 0.25); }
+  .slot-count { position: absolute; left: 0; right: 0; bottom: 3px; text-align: center; font-family: "Consolas", "SF Mono", "Menlo", monospace; font-size: 14px; font-weight: 700; color: #9aa6c8; }
+  .slot.selected .slot-count { color: #eaf0ff; }
+
+  .hint { position: absolute; left: 18px; right: 14px; font-size: 13px; font-weight: 700; }
+  .hint.first { top: 11px; color: #eaf0ff; }
+  .hint.second { top: 32px; color: #9aa6c8; }
+
+  .toast {
+    position: absolute;
+    left: 430px;
+    top: 552px;
+    width: 420px;
+    box-sizing: border-box;
+    padding: 10px 18px;
+    text-align: center;
+    font-size: 19px;
+    font-weight: 600;
+    background: rgba(8, 10, 22, 0.85);
+    border: 1px solid rgba(120, 240, 220, 0.4);
+    border-radius: 21px;
+  }
+
+  #floaters { position: absolute; inset: 0; }
+  .floater { position: absolute; width: 140px; text-align: center; font-family: "Consolas", "SF Mono", "Menlo", monospace; font-size: 16px; font-weight: 700; }
+
+  /* ---------- screens ---------- */
+  .screen { position: absolute; inset: 0; }
+
+  .wordmark {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 146px;
+    margin: 0;
+    text-align: center;
+    font-size: 128px;
+    font-weight: 900;
+    line-height: 1;
+    letter-spacing: 10px;
+    color: #63e6d2;
+    text-shadow: 4px 8px 0 rgba(5, 10, 25, 0.65), 0 0 34px rgba(95, 227, 208, 0.35);
+  }
+  .subtitle { position: absolute; left: 0; right: 0; top: 258px; text-align: center; font-size: 15px; font-weight: 900; letter-spacing: 3px; color: #ffc46b; }
+  .tagline { position: absolute; left: 0; right: 0; margin: 0; text-align: center; font-size: 25px; font-weight: 600; }
+  .tagline.first { top: 300px; color: #eaf0ff; }
+  .tagline.second { top: 336px; color: #5fe3d0; }
+  .gemnote { position: absolute; left: 0; right: 0; top: 384px; margin: 0; text-align: center; font-size: 17px; font-weight: 600; color: #9aa6c8; }
+
+  .keycard { left: 360px; top: 424px; width: 560px; height: 132px; }
+  .keyrow { position: absolute; left: 0; right: 0; padding: 0 20px; display: flex; align-items: baseline; font-size: 17px; font-weight: 600; }
+  .keyrow .keys { width: 264px; text-align: right; padding-right: 16px; color: #5fe3d0; }
+  .keyrow .what { color: #eaf0ff; }
+
+  .start-prompt { position: absolute; left: 0; right: 0; top: 583px; text-align: center; font-size: 26px; font-weight: 700; color: #fff3d0; }
+  .best { position: absolute; left: 0; right: 0; top: 632px; text-align: center; font-size: 15px; font-weight: 600; color: #9aa6c8; }
+
+  .card-kicker { position: absolute; left: 0; right: 0; top: 30px; text-align: center; font-size: 16px; font-weight: 700; letter-spacing: 1.5px; color: #ffc46b; }
+  .card-title { position: absolute; left: 0; right: 0; top: 60px; text-align: center; font-size: 68px; font-weight: 900; color: #d9fffa; }
+  .card-gems { position: absolute; left: 0; right: 0; top: 142px; text-align: center; font-size: 22px; color: #5fe3d0; letter-spacing: 6px; }
+  .card-line { position: absolute; left: 0; right: 0; top: 190px; text-align: center; font-size: 21px; font-weight: 600; color: #eaf0ff; }
+  .card-stats { position: absolute; left: 0; right: 0; top: 226px; text-align: center; font-size: 17px; font-weight: 600; color: #9aa6c8; }
+  .card-prompt { position: absolute; left: 0; right: 0; top: 300px; text-align: center; font-size: 23px; font-weight: 700; color: #5fe3d0; }
+
+  .pause-title { position: absolute; left: 0; right: 0; top: 330px; text-align: center; font-size: 54px; font-weight: 700; color: #eaf0ff; }
+  .pause-sub { position: absolute; left: 0; right: 0; top: 396px; text-align: center; font-size: 20px; font-weight: 600; color: #9aa6c8; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="game" aria-label="Upfall: mine the island below, build on the island above, and flip gravity to fall up"></canvas>
+  <div id="ui">
+    <div id="floaters"></div>
+
+    <div id="hud" class="hidden">
+      <div class="panel" style="left: 22px; top: 20px; width: 250px; height: 92px;">
+        <div class="gems-line">
+          <span class="gem-glyph">&#9670;</span>
+          <span id="hud-gems">0</span>
+          <span class="gems-note">/ 6 sky-gems</span>
+        </div>
+        <div id="hud-dots" class="dots">
+          <span>&#9670;</span><span>&#9670;</span><span>&#9670;</span><span>&#9670;</span><span>&#9670;</span><span>&#9670;</span>
+        </div>
+      </div>
+
+      <div class="panel" style="left: 22px; top: 122px; width: 250px; height: 70px;">
+        <div class="stat first">
+          <span class="stat-label">SCORE</span>
+          <span id="hud-score" class="stat-value mono">0000</span>
+        </div>
+        <div class="stat second">
+          <span class="stat-label">TIME</span>
+          <span id="hud-time" class="stat-value small mono">0:00</span>
+        </div>
+      </div>
+
+      <div class="panel" style="left: 474px; top: 20px; width: 332px; height: 58px;">
+        <div class="air-head"><span>AIR</span><span id="hud-air">100%</span></div>
+        <div class="bar"><div id="hud-air-fill" class="bar-fill"></div></div>
+      </div>
+
+      <div id="hud-nearest" class="panel" style="left: 1044px; top: 20px; width: 214px; height: 58px;">
+        <span class="gem-glyph" style="position: absolute; left: 15px; top: 16px; font-size: 19px;">&#9670;</span>
+        <div class="near-label">NEAREST GEM</div>
+        <div class="near-dist"><span id="hud-dist" class="mono">0</span> tiles</div>
+        <div id="hud-arrow" class="near-arrow">&#9654;</div>
+      </div>
+
+      <div id="hud-hotbar">
+        <div class="slot" data-slot="0">
+          <span class="slot-key">1</span>
+          <span class="slot-block" style="background: #8a5c3b;"></span>
+          <span class="slot-count">0</span>
+        </div>
+        <div class="slot" data-slot="1">
+          <span class="slot-key">2</span>
+          <span class="slot-block" style="background: #6c7489;"></span>
+          <span class="slot-count">0</span>
+        </div>
+        <div class="slot" data-slot="2">
+          <span class="slot-key">3</span>
+          <span class="slot-block" style="background: #d6c48b;"></span>
+          <span class="slot-count">0</span>
+        </div>
+      </div>
+
+      <div class="panel" style="left: 22px; top: 638px; width: 396px; height: 60px;">
+        <div class="hint first">A / D&nbsp; move &nbsp;&nbsp; W / &#8593;&nbsp; jump &nbsp;&nbsp; F or SPACE&nbsp; flip gravity</div>
+        <div class="hint second">LMB mine &nbsp;&nbsp; RMB build &nbsp;&nbsp; 1-3 block &nbsp;&nbsp; R restart</div>
+      </div>
+
+      <div id="hud-toast" class="toast hidden"></div>
+    </div>
+
+    <div id="title" class="screen hidden">
+      <h1 class="wordmark">UPFALL</h1>
+      <div class="subtitle">A&nbsp; G R A V I T Y - F L I P &nbsp; S K Y &nbsp; S A N D B O X</div>
+      <p class="tagline first">Mine the island below. Build on the island above.</p>
+      <p class="tagline second">Then flip the sky and fall up.</p>
+      <p class="gemnote">Six sky-gems are buried in the two worlds. Three below, three above.</p>
+      <div class="panel keycard">
+        <div class="keyrow" style="top: 22px;"><span class="keys">WASD / arrows</span><span class="what">walk and jump</span></div>
+        <div class="keyrow" style="top: 48px;"><span class="keys">Mouse</span><span class="what">left to mine, right to build</span></div>
+        <div class="keyrow" style="top: 74px;"><span class="keys">F&nbsp; or &nbsp;SPACE</span><span class="what">flip gravity</span></div>
+        <div class="keyrow" style="top: 100px;"><span class="keys">1 2 3 &nbsp; / &nbsp; R</span><span class="what">pick a block &nbsp;/&nbsp; restart</span></div>
+      </div>
+      <div class="start-prompt">PRESS&nbsp; ENTER&nbsp; TO FALL IN</div>
+      <div id="title-best" class="best hidden">best score 0</div>
+    </div>
+
+    <div id="win" class="screen hidden">
+      <div class="panel" style="left: 330px; top: 190px; width: 620px; height: 380px;">
+        <div class="card-kicker">BOTH WORLDS LIT</div>
+        <div class="card-title">SKY-BOUND</div>
+        <div class="card-gems">&#9670;&#9670;&#9670;&#9670;&#9670;&#9670;</div>
+        <div class="card-line">All six sky-gems are yours.</div>
+        <div id="win-stats" class="card-stats">time 0:00&nbsp;&nbsp;&nbsp;&nbsp; score 0</div>
+        <div class="card-prompt">PRESS&nbsp; R&nbsp; TO FLY AGAIN</div>
+      </div>
+    </div>
+
+    <div id="lost" class="screen hidden">
+      <div class="panel" style="left: 330px; top: 214px; width: 620px; height: 320px;">
+        <div class="card-kicker" style="color: #ff6b7d;">THE RUN ENDS HERE</div>
+        <div class="card-title" style="color: #ffe7ea; top: 60px;">SWALLOWED</div>
+        <div id="lost-reason" class="card-line" style="top: 156px;">You fell into the gulf between the islands.</div>
+        <div id="lost-stats" class="card-stats" style="top: 200px; font-size: 26px;">gems 0/6&nbsp;&nbsp;&nbsp;&nbsp; score 0</div>
+        <div class="card-prompt" style="top: 266px;">PRESS&nbsp; R&nbsp; TO TRY AGAIN</div>
+      </div>
+    </div>
+
+    <div id="paused" class="screen hidden">
+      <div class="pause-title">PAUSED</div>
+      <div class="pause-sub">press P or ESC to keep going</div>
+    </div>
+  </div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
